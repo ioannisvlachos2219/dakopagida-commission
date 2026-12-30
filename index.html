@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b7a3b">
+<title>ΔΑΚΟΠΑΓΙΔΑ · Τηλεμετρία</title>
+<style>
+  :root { --bg:#10151b; --card:#1b2430; --ink:#eef3f8; --mut:#9fb0c3;
+          --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --line:#2b3645; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;
+         background:var(--bg); color:var(--ink);
+         padding:16px calc(16px + env(safe-area-inset-right)) 40px calc(16px + env(safe-area-inset-left)); }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+  h1 { font-size:18px; margin:0; }
+  .sub { color:var(--mut); font-size:13px; }
+  button { font:600 16px system-ui; color:#fff; background:#2563eb; border:0;
+           border-radius:12px; padding:14px 18px; width:100%; margin:6px 0 14px; }
+  button:disabled { opacity:.5; }
+  button.dis { background:#374151; }
+  .banner { border-radius:16px; padding:18px; text-align:center; font-weight:800;
+            font-size:22px; letter-spacing:.5px; margin-bottom:6px; }
+  .banner.GREEN { background:rgba(34,197,94,.15); color:var(--green); border:1px solid var(--green); }
+  .banner.RED   { background:rgba(239,68,68,.15); color:var(--red);   border:1px solid var(--red); }
+  .banner.WAIT, .banner.OFF { background:var(--card); color:var(--mut); border:1px solid var(--line); }
+  .count { text-align:center; color:var(--mut); font-size:14px; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .tile .k { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; text-transform:uppercase; letter-spacing:.4px; }
+  .tile .v { color:var(--mut); font-size:13px; margin-top:4px; word-break:break-word; }
+  .dot { width:12px; height:12px; border-radius:50%; flex:0 0 auto; background:var(--mut); }
+  .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
+  .foot { color:var(--mut); font-size:12px; margin-top:18px; text-align:center; }
+  code { color:#cbd5e1; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🪰 Δακοπαγίδα · Τηλεμετρία</h1>
+    <div class="sub" id="dev">μη συνδεδεμένο</div>
+  </div>
+</header>
+
+<button id="btn">Σύνδεση με την παγίδα</button>
+
+<div class="banner WAIT" id="banner">—</div>
+<div class="count" id="count"></div>
+<div class="grid" id="grid"></div>
+
+<div class="foot" id="foot">
+  Άνοιξε τον διακόπτη της παγίδας (στο :05–:58 της ώρας) και πάτησε «Σύνδεση».<br>
+  Απαιτείται <b>Chrome</b> για Android με Bluetooth αναμμένο.
+</div>
+
+<script>
+const SERVICE = "7a1e8b00-4e3a-4c1e-9b2a-0d9f1c2b3a40";
+const STATUS  = "7a1e8b01-4e3a-4c1e-9b2a-0d9f1c2b3a40";
+const LABELS = {
+  node:"Ταυτότητα", clock:"Ρολόι", storage:"Αποθήκευση",
+  dht22:"Θερμ/Υγρασία", model:"Μοντέλο FOMO", camera:"Κάμερα", net:"Δίκτυο"
+};
+const dec = new TextDecoder();
+let dev=null, ch=null, timer=null, remaining=null;
+
+const $ = id => document.getElementById(id);
+
+if (!navigator.bluetooth) {
+  $("btn").disabled = true;
+  $("foot").innerHTML = "⚠️ Αυτός ο browser δεν υποστηρίζει Web Bluetooth. "
+    + "Άνοιξε τη σελίδα με <b>Chrome</b> για Android.";
+}
+
+$("btn").onclick = async () => {
+  try {
+    $("btn").textContent = "Αναζήτηση…"; $("btn").disabled = true;
+    dev = await navigator.bluetooth.requestDevice({
+      filters: [{ services:[SERVICE] }, { namePrefix:"DAKOPAGIDA" }],
+      optionalServices:[SERVICE]
+    });
+    dev.addEventListener("gattserverdisconnected", onDisc);
+    await connect();
+  } catch (e) {
+    $("btn").textContent = "Σύνδεση με την παγίδα"; $("btn").disabled = false;
+    if (e && e.name !== "NotFoundError") setBanner("RED", "Σφάλμα: " + e.message);
+  }
+};
+
+async function connect() {
+  const srv = await dev.gatt.connect();
+  $("dev").textContent = dev.name || "συνδεδεμένο";
+  $("btn").textContent = "Συνδεδεμένο"; $("btn").classList.add("dis");
+  const s = await srv.getPrimaryService(SERVICE);
+  ch = await s.getCharacteristic(STATUS);
+  ch.addEventListener("characteristicvaluechanged", e => render(e.target.value));
+  await ch.startNotifications();
+  render(await ch.readValue());          // πρώτη τιμή αμέσως
+  if (timer) clearInterval(timer);
+  timer = setInterval(tick, 1000);       // τοπικός countdown
+}
+
+function onDisc() {
+  $("dev").textContent = "αποσυνδέθηκε";
+  $("btn").textContent = "Επανασύνδεση"; $("btn").disabled = false; $("btn").classList.remove("dis");
+  setBanner("OFF", "Αποσυνδέθηκε");
+  if (timer) { clearInterval(timer); timer=null; }
+}
+
+function render(dv) {
+  let st;
+  try { st = JSON.parse(dec.decode(dv)); } catch { return; }
+  const ov = st.overall || "WAIT";
+  if (ov === "WAIT") setBanner("WAIT", "Έλεγχος σε εξέλιξη…");
+  else setBanner(ov, ov === "GREEN" ? "✓ ΟΛΑ ΟΚ" : "✕ ΠΡΟΒΛΗΜΑ");
+  remaining = (typeof st.window_remaining_s === "number") ? st.window_remaining_s : null;
+  updateCount();
+
+  const g = $("grid"); g.innerHTML = "";
+  const checks = st.checks || {};
+  for (const k of Object.keys(checks)) {
+    const c = checks[k];
+    const t = document.createElement("div"); t.className = "tile";
+    t.innerHTML = `<div class="k"><span class="dot ${c.ok?'ok':'bad'}"></span>${LABELS[k]||k}</div>`
+                + `<div class="v">${c.value==null?"—":String(c.value)}</div>`;
+    g.appendChild(t);
+  }
+  if (st.end_to_end) {
+    const e = st.end_to_end, t = document.createElement("div");
+    t.className = "tile"; t.style.gridColumn = "1 / -1";
+    const ok = !e.error;
+    const txt = ok ? `counts=${JSON.stringify(e.counts||{})} · στάλθηκαν=${e.uploaded}`
+                   : ("σφάλμα: " + e.error);
+    t.innerHTML = `<div class="k"><span class="dot ${ok?'ok':'bad'}"></span>Πλήρης κύκλος (φωτο→upload)</div>`
+                + `<div class="v">${txt}</div>`;
+    g.appendChild(t);
+  }
+}
+
+function setBanner(cls, txt){ const b=$("banner"); b.className="banner "+cls; b.textContent=txt; }
+function tick(){ if (remaining!=null && remaining>0){ remaining--; updateCount(); } }
+function updateCount(){
+  if (remaining==null){ $("count").textContent=""; return; }
+  const m=Math.floor(remaining/60), s=remaining%60;
+  $("count").textContent = remaining>0
+    ? `Παράθυρο τηλεμετρίας: ${m}:${String(s).padStart(2,"0")} ακόμα`
+    : "Το παράθυρο έκλεισε — η παγίδα μπαίνει σε κανονικό κύκλο.";
+}
+</script>
+</body>
+</html>
