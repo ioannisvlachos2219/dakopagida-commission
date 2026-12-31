@@ -63,7 +63,7 @@ const LABELS = {
   battery:"Μπαταρία"
 };
 const dec = new TextDecoder();
-let dev=null, ch=null, timer=null, remaining=null;
+let dev=null, ch=null, timer=null, remaining=null, connected=false;
 
 const $ = id => document.getElementById(id);
 
@@ -74,6 +74,10 @@ if (!navigator.bluetooth) {
 }
 
 $("btn").onclick = async () => {
+  if (connected) {                       // συνδεδεμένος → αποσύνδεση
+    try { dev.gatt.disconnect(); } catch (e) {}
+    return;                              // το onDisc αναλαμβάνει την ενημέρωση UI
+  }
   try {
     $("btn").textContent = "Αναζήτηση…"; $("btn").disabled = true;
     dev = await navigator.bluetooth.requestDevice({
@@ -91,7 +95,8 @@ $("btn").onclick = async () => {
 async function connect() {
   const srv = await dev.gatt.connect();
   $("dev").textContent = dev.name || "συνδεδεμένο";
-  $("btn").textContent = "Συνδεδεμένο"; $("btn").classList.add("dis");
+  connected = true;
+  $("btn").textContent = "Αποσύνδεση"; $("btn").disabled = false; $("btn").classList.remove("dis");
   const s = await srv.getPrimaryService(SERVICE);
   ch = await s.getCharacteristic(STATUS);
   ch.addEventListener("characteristicvaluechanged", e => render(e.target.value));
@@ -102,6 +107,7 @@ async function connect() {
 }
 
 function onDisc() {
+  connected = false;
   $("dev").textContent = "αποσυνδέθηκε";
   $("btn").textContent = "Επανασύνδεση"; $("btn").disabled = false; $("btn").classList.remove("dis");
   setBanner("OFF", "Αποσυνδέθηκε");
