@@ -75,8 +75,9 @@ if (!navigator.bluetooth) {
 
 $("btn").onclick = async () => {
   if (connected) {                       // συνδεδεμένος → αποσύνδεση
-    try { dev.gatt.disconnect(); } catch (e) {}
-    return;                              // το onDisc αναλαμβάνει την ενημέρωση UI
+    try { if (dev && dev.gatt && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) {}
+    onDisc();                            // ενημέρωσε το UI αμέσως (μη βασίζεσαι στο event)
+    return;
   }
   try {
     $("btn").textContent = "Αναζήτηση…"; $("btn").disabled = true;
