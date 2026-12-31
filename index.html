@@ -111,23 +111,24 @@ function onDisc() {
 function render(dv) {
   let st;
   try { st = JSON.parse(dec.decode(dv)); } catch { return; }
-  const ov = st.overall || "WAIT";
+  const ov = st.ov || "WAIT";
   if (ov === "WAIT") setBanner("WAIT", "Έλεγχος σε εξέλιξη…");
   else setBanner(ov, ov === "GREEN" ? "✓ ΟΛΑ ΟΚ" : "✕ ΠΡΟΒΛΗΜΑ");
-  remaining = (typeof st.window_remaining_s === "number") ? st.window_remaining_s : null;
+  remaining = (typeof st.rem === "number") ? st.rem : null;
   updateCount();
 
   const g = $("grid"); g.innerHTML = "";
-  const checks = st.checks || {};
+  const checks = st.c || {};
   for (const k of Object.keys(checks)) {
-    const c = checks[k];
+    const c = checks[k];                 // [ok(0/1), value]
+    const ok = !!c[0], val = c[1];
     const t = document.createElement("div"); t.className = "tile";
-    t.innerHTML = `<div class="k"><span class="dot ${c.ok?'ok':'bad'}"></span>${LABELS[k]||k}</div>`
-                + `<div class="v">${c.value==null?"—":String(c.value)}</div>`;
+    t.innerHTML = `<div class="k"><span class="dot ${ok?'ok':'bad'}"></span>${LABELS[k]||k}</div>`
+                + `<div class="v">${val==null?"—":String(val)}</div>`;
     g.appendChild(t);
   }
-  if (st.end_to_end) {
-    const e = st.end_to_end, t = document.createElement("div");
+  if (st.e) {
+    const e = st.e, t = document.createElement("div");
     t.className = "tile"; t.style.gridColumn = "1 / -1";
     const ok = !e.error;
     const txt = ok ? `counts=${JSON.stringify(e.counts||{})} · στάλθηκαν=${e.uploaded}`
